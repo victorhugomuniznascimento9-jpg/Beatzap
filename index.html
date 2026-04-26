@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BeatZap - Login & Chat</title>
+    <style>
+        * { box-sizing: border-box; }
+        body, html { height: 100%; margin: 0; font-family: 'Segoe UI', sans-serif; background-color: #e5ddd5; }
+        
+        /* Tela de Autenticação */
+        #auth-container {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            height: 100vh; background: #075e54; color: white;
+        }
+        .auth-card {
+            background: white; padding: 30px; border-radius: 10px; color: #333;
+            width: 90%; max-width: 400px; box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+        .auth-card h2 { margin-top: 0; color: #075e54; }
+        .auth-card input {
+            width: 100%; padding: 12px; margin: 10px 0;
+            border: 1px solid #ccc; border-radius: 5px; outline: none;
+        }
+        .auth-card button {
+            width: 100%; padding: 12px; border: none; border-radius: 5px;
+            background: #075e54; color: white; font-weight: bold; cursor: pointer;
+        }
+        .auth-card p { font-size: 14px; text-align: center; cursor: pointer; color: #075e54; }
+
+        /* Estrutura do Chat (Escondida inicialmente) */
+        #chat-app { display: none; width: 100vw; height: 100vh; flex-direction: column; background: white; }
+
+        header { 
+            background: #075e54; color: white; padding: 15px 20px; 
+            display: flex; justify-content: space-between; align-items: center; 
+        }
+        #logout-btn { background: rgba(255,255,255,0.2); border: none; color: white; padding: 5px 10px; border-radius: 5px; cursor: pointer; }
+
+        #messages { 
+            flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; 
+            background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png');
+        }
+        
+        .message { max-width: 65%; padding: 8px 12px; border-radius: 8px; font-size: 15px; box-shadow: 0 1px 1px rgba(0,0,0,0.1); }
+        .sent { align-self: flex-end; background: #dcf8c6; }
+        .received { align-self: flex-start; background: white; }
+        .msg-user { font-size: 10px; display: block; color: #777; margin-bottom: 4px; }
+
+        footer { padding: 15px; background: #f0f0f0; display: flex; gap: 10px; }
+        footer input { flex: 1; border: none; padding: 12px; border-radius: 20px; outline: none; }
+        footer button { background: #075e54; color: white; border: none; padding: 0 20px; border-radius: 20px; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div id="auth-container">
+    <div class="auth-card">
+        <h2 id="auth-title">Entrar no BeatZap</h2>
+        <input type="email" id="email" placeholder="E-mail">
+        <input type="password" id="password" placeholder="Senha (mín. 6 caracteres)">
+        <button id="auth-btn" onclick="handleAuth()">Entrar</button>
+        <p onclick="toggleAuthMode()" id="toggle-text">Não tem conta? Cadastre-se</p>
+    </div>
+</div>
+
+<div id="chat-app">
+    <header>
+        <span id="user-display">BeatZap</span>
+        <button id="logout-btn" onclick="logout()">Sair</button>
+    </header>
+    <div id="messages"></div>
+    <footer>
+        <input type="text" id="userInput" placeholder="Digite uma mensagem..." onkeypress="handleKeyPress(event)">
+        <button onclick="sendMessage()">Enviar</button>
+    </footer>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getFirestore, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+    import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyDu1U4DhCh4Lk7I-vZofCSwFZeNfNOThRQ",
+        authDomain: "beatzap-80da0.firebaseapp.com",
+        projectId: "beatzap-80da0",
+        storageBucket: "beatzap-80da0.firebasestorage.app",
+        messagingSenderId: "240583174062",
+        appId: "1:240583174062:web:0eb10a495536fdbc6b4a3f"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const auth = getAuth(app);
+    let isSignUpMode = false;
+    let currentUser = null;
+
+    // Alternar entre Login e Cadastro
+    window.toggleAuthMode = () => {
+        isSignUpMode = !isSignUpMode;
+        document.getElementById('auth-title').textContent = isSignUpMode ? "Criar Conta" : "Entrar no BeatZap";
+        document.getElementById('auth-btn').textContent = isSignUpMode ? "Cadastrar" : "Entrar";
+        document.getElementById('toggle-text').textContent = isSignUpMode ? "Já tem conta? Entre aqui" : "Não tem conta? Cadastre-se";
+    };
+
+    // Lógica de Autenticação
+    window.handleAuth = async () => {
+        const email = document.getElementById('email').value;
+        const password = document.getElementById('password').value;
+
+        try {
+            if (isSignUpMode) {
+                await createUserWithEmailAndPassword(auth, email, password);
+            } else {
+                await signInWithEmailAndPassword(auth, email, password);
+            }
+        } catch (error) {
+            alert("Erro: " + error.message);
+        }
+    };
+
+    // Observar estado do usuário (Logado ou não)
+    onAuthStateChanged(auth, (user) => {
+        if (user) {
+            currentUser = user;
+            document.getElementById('auth-container').style.display = 'none';
+            document.getElementById('chat-app').style.display = 'flex';
+            document.getElementById('user-display').textContent = `Logado como: ${user.email}`;
+            loadMessages();
+        } else {
+            document.getElementById('auth-container').style.display = 'flex';
+            document.getElementById('chat-app').style.display = 'none';
+        }
+    });
+
+    window.logout = () => signOut(auth);
+
+    // Funções do Chat
+    window.sendMessage = async () => {
+        const input = document.getElementById('userInput');
+        if (input.value.trim() !== "" && currentUser) {
+            await addDoc(collection(db, "mensagens"), {
+                texto: input.value,
+                timestamp: serverTimestamp(),
+                userEmail: currentUser.email,
+                uid: currentUser.uid
+            });
+            input.value = "";
+        }
+    };
+
+    function loadMessages() {
+        const q = query(collection(db, "mensagens"), orderBy("timestamp", "asc"));
+        onSnapshot(q, (snapshot) => {
+            const messagesDiv = document.getElementById('messages');
+            messagesDiv.innerHTML = "";
+            snapshot.forEach((doc) => {
+                const data = doc.data();
+                const msgEl = document.createElement('div');
+                const isMe = data.uid === currentUser.uid;
+                msgEl.className = `message ${isMe ? 'sent' : 'received'}`;
+                msgEl.innerHTML = `<span class="msg-user">${isMe ? 'Você' : data.userEmail}</span>${data.texto}`;
+                messagesDiv.appendChild(msgEl);
+            });
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        });
+    }
+
+    window.handleKeyPress = (e) => { if (e.key === 'Enter') sendMessage(); };
+</script>
+</body>
+</html>
